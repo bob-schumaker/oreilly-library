@@ -1,0 +1,4 @@
+interface:
+  display_name: "Calibre Progress Check"
+  short_description: "Identify active EPUB optimization and estimate progress."
+  default_prompt: "Check which EPUB Calibre is processing and estimate its image optimization progress."
