@@ -2,45 +2,38 @@
 
 ## Working
 
-- README-documented CLI can download/build books with authenticated cookies or
-  interactive Chrome/Selenium login.
-- `--build` mode rebuilds from already downloaded local files.
+- The CLI downloads and builds local EPUBs from O'Reilly book assets, and can
+  rebuild from already downloaded source files with `--build`.
 - `EpubDownloader` handles metadata, related documents, chapter aggregation,
-  asset download, and cover fallback behavior.
-- `EpubBuilder` assembles EPUBs from local folders and performs metadata,
-  manifest, spine, TOC, XHTML/CSS, cover, and optional cleanup/validation work.
-- `EpubBuilder` now treats `.htm`, `.html`, and `.xhtml` files consistently as
-  XHTML/HTML content so source packages with `.htm` chapters are included in the
-  EPUB manifest/spine and have their image references normalized.
-- Early-release tracking works for downloaded books whose metadata has
-  `roughcut == True`, using `~/.cache/oreilly-early-release.db` to store book id,
-  title, and last modified time.
-- CLI `--check` lists tracked early-release books with changed remote
-  `last_modified_time`; `--check --fetch` fetches updated books and refreshes
-  tracker state.
-- During `--check`, tracked books that return HTTP 404 are removed from the
-  SQLite tracker and checking continues.
-- During `--check`, result messages are collected during the progress loop and
-  displayed after iteration, avoiding progress bar disruption.
-- Plain `--check` displays only books whose remote `last_modified_time` changed;
-  404 and non-roughcut removals are silent in check output.
-- Plain `--check` leaves tracked books in place when remote metadata returns
-  404; `--check --clean` prunes those 404 tracker rows.
-- Tracked timestamps are not updated by plain `--check`; they are updated only
-  after `--check --fetch` downloads the updated book.
-- The previous EPUB validation option is now `--epubcheck`.
-- `--clean` runs the bundled Calibre cleanup script through `calibre-debug`
-  before `ebook-polish`.
-- The package now vendors its `cobblerslib` CLI helpers under
-  `oreilly_library.cobblerslib` instead of depending on a private package.
-- Package exports expose `EpubBuilder`, `EpubDownloader`, and `DownloadResult`.
+  asset downloads, and cover fallback behavior.
+- `EpubBuilder` assembles EPUBs, handles `.htm`, `.html`, and `.xhtml` documents,
+  and supports Calibre cleanup and optional EPUB validation.
+- Early-release books are stored in `~/.cache/oreilly-early-release.db` with
+  their id, title, and last modified timestamp. Direct downloads synchronize
+  tracker membership from the metadata `roughcut` value.
+- `--check` first searches for released versions in grouped queries of up to 50
+  tracked identifiers, then checks metadata for the remaining roughcuts. A
+  plain check reports released books as complete but keeps them tracked; with
+  `--fetch`, released books are downloaded before their tracker rows are
+  removed. Changed roughcuts are fetched and their saved timestamp is updated
+  only when requested.
+- Check-mode grouped search reads returned `data.products` and matches tracked
+  IDs whose `custom_attributes.roughcut` is `false`.
+- In check mode, 404 tracker pruning is gated by `--clean`; result messages are
+  printed after the progress loop. Plain checks show changed timestamps and
+  roughcut-to-complete transitions without updating saved timestamps.
+- In build/download mode, `--clean` invokes the bundled Calibre cleanup helper
+  through `calibre-debug`, then runs `ebook-polish` when available.
+- With `--verbose`, a TQDM image bar watches optipng child processes during
+  `ebook-polish`. It samples every 15 seconds, maps worker arguments back to
+  EPUB PNG names, counts newly observed workers, and completes the bar when
+  polishing exits successfully. It is disabled under `--debug`.
+- Package CLI helpers are vendored as `oreilly_library.cobblerslib`; public
+  package exports include `EpubBuilder`, `EpubDownloader`, and `DownloadResult`.
 
 ## In Flight
 
-- No active implementation work is currently in progress.
-- The working tree contains pre-existing local changes and untracked files not
-  created by the committed implementation work or memory-bank refresh:
-  `poetry.lock`, `pyproject.toml`, `bin/`, and `technical.db`.
+- No implementation work is currently in progress.
 
 ## Remaining
 
@@ -54,19 +47,14 @@
 
 ## Risks or Follow-ups
 
-- Some books may have malformed upstream content that requires additional
-  cleanup logic.
-- Some source packages may include image files that are present in the OPF
-  manifest but never referenced by renderable content; this can be harmless
-  source/package baggage rather than a display bug.
-- External validation and cleanup depend on locally installed tools such as
-  `epubcheck` and Calibre. The CLI flag for validation is now `--epubcheck`.
-- Calibre cleanup requires Calibre's `calibre-debug`; `ebook-polish` remains a
-  later cleanup step when available.
-- Authentication workflows depend on O'Reilly session behavior and ChromeDriver
+- Active optipng processes run concurrently, and current observations do not
+  establish their input order. The progress bar currently counts newly
+  observed worker processes rather than estimating alphabetical list position.
+- Some books include image assets in the OPF manifest that are not referenced
+  by renderable content; these may be harmless source/package baggage.
+- External cleanup and validation depend on local Calibre and `epubcheck`
+  executables.
+- Authenticated update checks depend on O'Reilly session behavior and browser
   compatibility.
-- Early-release update checks require authenticated O'Reilly metadata access;
-  direct download tracking was verified with book id `9781098145842`.
-- Calibre-style early-release JSON snapshots may include rows without ISBNs and
-  duplicate ISBNs; the database refresh used ISBN as the tracker key, skipped
-  missing ISBNs, and kept the newest duplicate metadata by `last_modified`.
+- The initial early-release JSON import skipped rows without ISBNs and retained
+  the newest metadata for duplicate ISBNs.

@@ -54,6 +54,11 @@
   is missing.
 - In EPUB build/download mode, `--clean` first invokes the bundled Calibre
   cleanup script through `calibre-debug`, then runs `ebook-polish` when found.
+- When `--verbose` is active during `ebook-polish`, image progress polls the
+  Calibre child-process list every 15 seconds and matches optipng source
+  filenames to PNG entries in the EPUB. The bar counts newly observed worker
+  processes, not confirmed completion events; concurrent snapshots do not
+  establish alphabetical processing order.
 - Warnings are collected and emitted by the builder rather than immediately
   aborting for every missing optional asset.
 - Public APIs accept `Path` or string-like paths where practical and normalize
@@ -63,5 +68,5 @@
 
 - `example/` contains a sample extracted book tree and generated EPUB-related
   metadata/assets.
-- `prompts.md` records prior task prompts and investigation context, not formal
-  product documentation.
+- `memory-bank/notes/historical-user-prompts.txt` preserves prior user prompts
+  as provenance only; it is not authoritative project documentation.

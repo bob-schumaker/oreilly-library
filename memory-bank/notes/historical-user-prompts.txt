@@ -87,3 +87,12 @@ use /Applications/calibre.app/Contents/MacOS/calibredb to add all of the epub fi
 ---
 
 refresh memory-bank and commit
+
+---
+
+- During the Calibre image-progress observation, the user asked to inspect the
+  next book because image numbering schemes often differ, then asked whether
+  processing followed alphabetical order. The observation found
+  `B20961_<chapter>_<image>.png` names with inconsistent zero-padding and
+  concurrent optipng workers; it did not establish alphabetical processing
+  order. The user then requested a memory-bank refresh and commit.
