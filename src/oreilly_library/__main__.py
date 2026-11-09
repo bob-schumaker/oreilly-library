@@ -448,6 +448,18 @@ class oreilly_loader:
 
         self._initialize_session()
 
+        completed_ids = self._search_completed_book_ids(tracked_books)
+        completed_books = [
+            tracked for tracked in tracked_books if tracked.book_id in completed_ids
+        ]
+        if self._fetch_updates:
+            for completed in completed_books:
+                self.download_epub(completed.book_id, output_dir=self._output_dir)
+                self._tracker.delete(completed.book_id)
+
+        tracked_books = [
+            tracked for tracked in tracked_books if tracked.book_id not in completed_ids
+        ]
         remote_books: dict[str, TrackedBook] = {}
         result_messages: list[str] = []
         iterator = tracked_books
@@ -464,7 +476,7 @@ class oreilly_loader:
                     continue
                 raise
             if not metadata_is_roughcut(metadata):
-                self._tracker.delete(tracked.book_id)
+                completed_books.append(tracked)
                 continue
             remote = tracked_book_from_metadata(
                 metadata,
@@ -480,6 +492,10 @@ class oreilly_loader:
             f"{updated.remote.last_modified_time}"
             for updated in updated_books
         )
+        result_messages.extend(
+            f"{completed.book_title} ({completed.book_id}): roughcut -> complete"
+            for completed in completed_books
+        )
 
         if result_messages:
             for message in result_messages:
@@ -487,7 +503,7 @@ class oreilly_loader:
         else:
             print("No tracked early-release books have updates.")
 
-        if not updated_books:
+        if not updated_books and not completed_books:
             return 0
 
         if self._fetch_updates:
@@ -496,6 +512,57 @@ class oreilly_loader:
                 self._tracker.upsert(updated.remote)
 
         return 0
+
+    def _search_completed_book_ids(
+        self, tracked_books: Sequence[TrackedBook]
+    ) -> set[str]:
+        """Find tracked books already released using one grouped search request."""
+
+        if self.session is None:
+            raise RuntimeError("Authenticated session was not initialized.")
+
+        completed_ids: set[str] = set()
+        tracked_ids = {tracked.book_id for tracked in tracked_books}
+        identifiers = list(dict.fromkeys(tracked.book_id for tracked in tracked_books))
+        for start in range(0, len(identifiers), 50):
+            batch = identifiers[start : start + 50]
+            query = "(" + " OR ".join(batch) + ")"
+            response = self.session.get(
+                "https://learning.oreilly.com/search/api/search/",
+                params=[
+                    ("q", query),
+                    ("type", "book"),
+                    ("rows", "100"),
+                    ("language", "en"),
+                    ("language", "ja"),
+                    ("report", "false"),
+                ],
+                headers={
+                    "Accept": "application/json, text/plain, */*",
+                    "Referer": "https://learning.oreilly.com/search/",
+                    "X-Requested-With": "XMLHttpRequest",
+                },
+            )
+            response.raise_for_status()
+            search_info = response.json()
+            data = search_info.get("data")
+            products = data.get("products", []) if isinstance(data, Mapping) else []
+            if not isinstance(products, list):
+                continue
+            for product in products:
+                if not isinstance(product, Mapping):
+                    continue
+                book_id = product.get("product_id")
+                attributes = product.get("custom_attributes")
+                if (
+                    isinstance(book_id, str)
+                    and book_id in tracked_ids
+                    and isinstance(attributes, Mapping)
+                    and attributes.get("roughcut") is False
+                ):
+                    completed_ids.add(book_id)
+
+        return completed_ids
 
     def _fetch_remote_book_metadata(self, identifier: str) -> Mapping[str, Any]:
         if self.session is None:

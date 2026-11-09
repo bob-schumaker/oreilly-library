@@ -155,9 +155,10 @@ poetry run oreilly-library --check
 
 The checker reads `~/.cache/oreilly-early-release.db`, fetches fresh metadata
 for each tracked book, and prints entries whose `last_modified_time` has
-changed. If a tracked book is no longer marked `roughcut`, it is removed from
-the tracker. Books whose metadata returns 404 stay tracked unless `--clean` is
-also supplied.
+changed. If a tracked book is no longer marked `roughcut`, the checker reports
+it as complete and keeps it in the tracker. With `--fetch`, that book is
+downloaded and rebuilt before it is removed. Books whose metadata returns 404
+stay tracked unless `--clean` is also supplied.
 
 ### Fetch updated early-release books
 
