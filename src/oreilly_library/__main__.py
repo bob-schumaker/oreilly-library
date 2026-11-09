@@ -452,10 +452,12 @@ class oreilly_loader:
         completed_books = [
             tracked for tracked in tracked_books if tracked.book_id in completed_ids
         ]
+        fetched_completed_ids: set[str] = set()
         if self._fetch_updates:
             for completed in completed_books:
                 self.download_epub(completed.book_id, output_dir=self._output_dir)
                 self._tracker.delete(completed.book_id)
+                fetched_completed_ids.add(completed.book_id)
 
         tracked_books = [
             tracked for tracked in tracked_books if tracked.book_id not in completed_ids
@@ -507,6 +509,11 @@ class oreilly_loader:
             return 0
 
         if self._fetch_updates:
+            for completed in completed_books:
+                if completed.book_id in fetched_completed_ids:
+                    continue
+                self.download_epub(completed.book_id, output_dir=self._output_dir)
+                self._tracker.delete(completed.book_id)
             for updated in updated_books:
                 self.download_epub(updated.tracked.book_id, output_dir=self._output_dir)
                 self._tracker.upsert(updated.remote)
