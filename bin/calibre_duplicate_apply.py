@@ -16,14 +16,30 @@ def main() -> int:
     parser.add_argument("report", type=Path)
     parser.add_argument("decisions", type=Path)
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument(
+        "--allow-different-publication-dates",
+        action="store_true",
+        help="Allow deletion when the copies have different or missing publication dates",
+    )
+    parser.add_argument(
+        "--policy-cleanup",
+        action="store_true",
+        help="Apply exact decisions from policy cleanup candidates in the report",
+    )
     args = parser.parse_args()
     library = args.library.expanduser().resolve()
     report = json.loads(args.report.read_text(encoding="utf-8"))
     decisions = json.loads(args.decisions.read_text(encoding="utf-8"))
+    if report.get("schema_version") != 5:
+        parser.error("unsupported report schema; run discovery again")
     if report.get("library") != str(library):
         parser.error("report was generated for a different library")
     requested = decisions.get("decisions", [])
-    candidates = {row["book_id"]: row for row in report.get("proven_incomplete", [])}
+    report_candidates = report.get(
+        "cleanup_candidates" if args.policy_cleanup else "proven_incomplete",
+        [],
+    )
+    candidates = {row["book_id"]: row for row in report_candidates}
     if not requested:
         parser.error("decisions must contain at least one remove_id/keep_id pair")
     requested_ids = {decision.get("remove_id") for decision in requested}
@@ -36,15 +52,28 @@ def main() -> int:
         for decision in requested
     ):
         parser.error("every keep_id must match the report's proposed retained record")
-    live_candidates = {
-        duplicate.book_id: duplicate
-        for duplicate in discovery.select_incomplete_duplicates(
+    if args.policy_cleanup:
+        current_candidates = discovery.select_policy_duplicates(
             library, library / "metadata.db"
         )
-    }
+    else:
+        current_candidates = discovery.select_incomplete_duplicates(
+            library,
+            library / "metadata.db",
+            allow_different_publication_dates=args.allow_different_publication_dates,
+        )
+    live_candidates = {duplicate.book_id: duplicate for duplicate in current_candidates}
     if any(
         live_candidates.get(decision["remove_id"], None) is None
         or live_candidates[decision["remove_id"]].kept_book_id != decision["keep_id"]
+        or live_candidates[decision["remove_id"]].publication_date
+        != candidates[decision["remove_id"]].get("publication_date")
+        or live_candidates[decision["remove_id"]].kept_publication_date
+        != candidates[decision["remove_id"]].get("kept_publication_date")
+        or live_candidates[decision["remove_id"]].early_release
+        != candidates[decision["remove_id"]].get("early_release")
+        or live_candidates[decision["remove_id"]].kept_early_release
+        != candidates[decision["remove_id"]].get("kept_early_release")
         for decision in requested
     ):
         parser.error("live metadata no longer matches the report; run discovery again")

@@ -21,6 +21,7 @@ class PruneEarlyReleaseDuplicatesTests(TestCase):
                 CREATE TABLE books (
                     id INTEGER PRIMARY KEY,
                     title TEXT NOT NULL,
+                    pubdate TEXT,
                     timestamp TEXT NOT NULL,
                     path TEXT NOT NULL
                 );
@@ -48,8 +49,8 @@ class PruneEarlyReleaseDuplicatesTests(TestCase):
         (self.library / path).mkdir(parents=True)
         with sqlite3.connect(self.database) as connection:
             connection.execute(
-                "INSERT INTO books VALUES (?, ?, ?, ?)",
-                (book_id, title, timestamp, path),
+                "INSERT INTO books VALUES (?, ?, ?, ?, ?)",
+                (book_id, title, "2026-01-01", timestamp, path),
             )
             connection.execute(
                 "INSERT INTO identifiers VALUES (?, 'isbn', ?)", (book_id, isbn)
@@ -114,6 +115,8 @@ class PruneEarlyReleaseDuplicatesTests(TestCase):
                     path="Author/Book (1)",
                     kept_book_id=2,
                     group_count=2,
+                    publication_date="2026-01-01",
+                    kept_publication_date="2026-01-01",
                 )
             ],
         )
