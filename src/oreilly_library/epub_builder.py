@@ -19,6 +19,7 @@ import mimetypes
 import os
 import posixpath
 import re
+import shlex
 import shutil
 import subprocess
 import unicodedata
@@ -27,9 +28,10 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterable, List, Mapping, Optional, Sequence, Union
 from urllib.parse import urlsplit, urlunsplit
-from zipfile import ZIP_STORED, ZipFile
+from zipfile import BadZipFile, ZIP_STORED, ZipFile
 
 from ebooklib import epub
+from tqdm import tqdm
 
 # Ensure key MIME types are registered with the mimetypes module.
 mimetypes.init()
@@ -180,25 +182,123 @@ class EpubBuilder:
             str(output_path),
         ]
         try:
-            result = subprocess.run(
+            process = subprocess.Popen(
                 command,
-                check=False,
-                capture_output=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 text=True,
             )
         except OSError as exc:  # pragma: no cover - defensive
             self._warn("Unable to run ebook-polish: %s", exc)
             return
 
-        if result.returncode != 0:
-            stderr = (result.stderr or "").strip()
-            stdout = (result.stdout or "").strip()
+        images = self._archive_png_images(output_path)
+        images_by_name: dict[str, list[str]] = {}
+        for image in images:
+            images_by_name.setdefault(Path(image).name.casefold(), []).append(image)
+
+        with tqdm(
+            total=len(images),
+            desc="Optimizing images",
+            unit="image",
+            position=1,
+            disable=self._debug or not self._verbose or not images,
+            leave=False,
+        ) as progress:
+            observed_workers: set[int] = set()
+            processed_images: set[str] = set()
+            while True:
+                try:
+                    stdout, stderr = process.communicate(timeout=15)
+                    break
+                except subprocess.TimeoutExpired:
+                    workers = self._active_optipng_workers(process.pid)
+                    if workers is None:
+                        continue
+                    active_images = []
+                    for pid, image_name in workers.items():
+                        active_images.append(image_name)
+                        if pid in observed_workers:
+                            continue
+                        candidates = images_by_name.get(image_name.casefold(), [])
+                        image = next(
+                            (
+                                name
+                                for name in candidates
+                                if name not in processed_images
+                            ),
+                            None,
+                        )
+                        if image is not None:
+                            observed_workers.add(pid)
+                            processed_images.add(image)
+                            progress.update(1)
+                    if active_images:
+                        progress.set_postfix(
+                            image=", ".join(active_images[:3]), refresh=False
+                        )
+
+            if process.returncode == 0:
+                progress.update(max(0, len(images) - progress.n))
+
+        if process.returncode != 0:
+            stderr = (stderr or "").strip()
+            stdout = (stdout or "").strip()
             message = stderr or stdout or "unknown error"
             self._warn("ebook-polish failed for %s: %s", output_path.name, message)
             return
 
         if self._verbose or self._debug:
             self._warn("ebook-polish cleaned %s", output_path.name)
+
+    @staticmethod
+    def _archive_png_images(output_path: Path) -> list[str]:
+        try:
+            with ZipFile(output_path) as archive:
+                return [
+                    name
+                    for name in archive.namelist()
+                    if Path(name).suffix.lower() == ".png"
+                ]
+        except OSError, BadZipFile:
+            return []
+
+    @staticmethod
+    def _active_optipng_workers(parent_pid: int) -> dict[int, str] | None:
+        try:
+            result = subprocess.run(
+                ["ps", "-axo", "pid=,ppid=,command="],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+        except OSError, subprocess.CalledProcessError:
+            return None
+
+        workers: dict[int, str] = {}
+        for line in result.stdout.splitlines():
+            fields = line.strip().split(None, 2)
+            if len(fields) != 3:
+                continue
+            try:
+                pid, ppid = int(fields[0]), int(fields[1])
+                arguments = shlex.split(fields[2])
+            except ValueError:
+                continue
+            if ppid != parent_pid or not arguments:
+                continue
+            if Path(arguments[0]).name != "optipng":
+                continue
+            image = next(
+                (
+                    Path(argument).name
+                    for argument in reversed(arguments)
+                    if Path(argument).suffix.lower() == ".png"
+                ),
+                "optipng",
+            )
+            workers[pid] = image
+        return workers
 
     def _run_calibre_cleanup_epub(self, output_path: Path) -> None:
         """Run the bundled Calibre cleanup script through calibre-debug."""
