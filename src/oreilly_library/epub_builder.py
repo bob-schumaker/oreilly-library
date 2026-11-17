@@ -201,9 +201,8 @@ class EpubBuilder:
             total=len(images),
             desc="Optimizing images",
             unit="image",
-            position=1,
             disable=self._debug or not self._verbose or not images,
-            leave=False,
+            leave=True,
         ) as progress:
             observed_workers: set[int] = set()
             processed_images: set[str] = set()
