@@ -3,11 +3,11 @@ An application to download books from the O'Reilly Safari library for local
 consumption. You will need a valid login for O'Reilly in order to do this.
 
 Usage:
-    oreilly-library [--verbose] [--debug] [--epubcheck] [--clean] [--build] [--library] [--output-dir=OUTPUT] [--cookie-file=FILE] [--login=BROWSER] [--browser | ISBN...]
+    oreilly-library [--verbose] [--debug] [--epubcheck] [--clean] [--build] [--library] [--output-dir=OUTPUT] [--cookie-file=FILE] [--login=BROWSER] [--browser | ISBN_OR_URL...]
     oreilly-library --check [--fetch] [--clean] [--library] [--verbose] [--debug] [--output-dir=OUTPUT] [--cookie-file=FILE] [--login=BROWSER]
 
 Arguments:
-    ISBN            Look for these books
+    ISBN_OR_URL     Look for these books by ISBN or O'Reilly book/article URL
 
 Options:
     --browser           Get the open URLs from the browser and load the ones that are Safari books
@@ -34,6 +34,7 @@ import time
 from logging import getLogger
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional, Sequence
+from urllib.parse import urlsplit
 
 import pyperclip
 import requests
@@ -57,6 +58,19 @@ from oreilly_library.early_release_tracker import (
 PATH = os.environ.get("SAFARIBOOKS_PATH") or "working"
 DEFAULT_CHROME_VERSION = "147.0.7727.138"
 DEFAULT_CALIBRE_LIBRARY = Path("~/Calibre Library/")
+
+
+def _identifier_from_input(value: str) -> str:
+    """Extract the book identifier from an O'Reilly book or article URL."""
+    parsed = urlsplit(value)
+    if not parsed.scheme:
+        return value
+    if parsed.hostname != "learning.oreilly.com":
+        raise ValueError(f"Unsupported O'Reilly URL: {value}")
+    match = re.match(r"^/library/view/[^/]+/([^/]+)(?:/|$)", parsed.path)
+    if match:
+        return match.group(1)
+    raise ValueError(f"Unable to find a book identifier in URL: {value}")
 
 
 class oreilly_loader:
@@ -95,7 +109,7 @@ class oreilly_loader:
                 raise ValueError("No ISBN identifiers or --browser flag provided.")
             self._identifiers = []
         else:
-            self._identifiers = list(isbns)
+            self._identifiers = [_identifier_from_input(value) for value in isbns]
         self._output_dir = output_dir
         self._epubcheck = bool(epubcheck)
         self._clean = bool(clean)
@@ -425,13 +439,14 @@ class oreilly_loader:
                 url = tab.URL()
                 if not url or "learning.oreilly.com" not in url:
                     continue
-                identifier = Path(url).name
-                if identifier:
-                    identifier = str(identifier)
-                    if re.match(r"^[0-9]+$", identifier):
-                        self._identifiers.append(identifier)
-                        if self._debug:
-                            self.logger.debug(f"Found identifier {identifier}")
+                try:
+                    identifier = _identifier_from_input(url)
+                except ValueError:
+                    continue
+                if re.match(r"^[0-9]+$", identifier):
+                    self._identifiers.append(identifier)
+                    if self._debug:
+                        self.logger.debug(f"Found identifier {identifier}")
         if len(self._identifiers) > 1 and not self._verbose and not self._debug:
             iterator = tqdm(self._identifiers)
         else:
@@ -746,7 +761,11 @@ def main() -> int:
     """Setup logging and collect arguments for our application."""
     usage_doc = __doc__ or ""
     if sys.platform != "darwin":
-        usage_doc = re.sub(r"\s*\[--browser \| ISBN\.\.\.\]", " [ISBN...]", usage_doc)
+        usage_doc = re.sub(
+            r"\s*\[--browser \| ISBN_OR_URL\.\.\.\]",
+            " [ISBN_OR_URL...]",
+            usage_doc,
+        )
         usage_doc = re.sub(
             r"^\s*--browser\s+.*\n",
             "",

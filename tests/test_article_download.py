@@ -8,6 +8,7 @@ from zipfile import ZipFile
 
 from requests import HTTPError
 
+from oreilly_library.__main__ import _identifier_from_input
 from oreilly_library.epub_builder import EpubBuilder
 from oreilly_library.epub_downloader import EpubDownloader
 
@@ -48,6 +49,16 @@ class FakeSession:
 
 class ArticleDownloadTests(TestCase):
     identifier = "53863MIT59458"
+
+    def test_article_url_input_resolves_to_book_identifier(self) -> None:
+        self.assertEqual(
+            _identifier_from_input(
+                "https://learning.oreilly.com/library/view/"
+                "beyond-the-book/0642572516185/article.xhtml"
+            ),
+            "0642572516185",
+        )
+        self.assertEqual(_identifier_from_input("0642572516185"), "0642572516185")
 
     @property
     def article_urn(self) -> str:
