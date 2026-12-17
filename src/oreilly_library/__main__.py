@@ -3,11 +3,11 @@ An application to download books from the O'Reilly Safari library for local
 consumption. You will need a valid login for O'Reilly in order to do this.
 
 Usage:
-    oreilly-library [--verbose] [--debug] [--epubcheck] [--clean] [--build] [--library] [--output-dir=OUTPUT] [--cookie-file=FILE] [--login=BROWSER] [--browser | ISBN_OR_URL...]
+    oreilly-library [--verbose] [--debug] [--epubcheck] [--clean] [--build] [--library] [--output-dir=OUTPUT] [--cookie-file=FILE] [--login=BROWSER] [--browser | ISBN...]
     oreilly-library --check [--fetch] [--clean] [--library] [--verbose] [--debug] [--output-dir=OUTPUT] [--cookie-file=FILE] [--login=BROWSER]
 
 Arguments:
-    ISBN_OR_URL     Look for these books by ISBN or O'Reilly book/article URL
+    ISBN            Look for these books by ISBN or O'Reilly book/article URL
 
 Options:
     --browser           Get the open URLs from the browser and load the ones that are Safari books
@@ -762,8 +762,8 @@ def main() -> int:
     usage_doc = __doc__ or ""
     if sys.platform != "darwin":
         usage_doc = re.sub(
-            r"\s*\[--browser \| ISBN_OR_URL\.\.\.\]",
-            " [ISBN_OR_URL...]",
+            r"\s*\[--browser \| ISBN\.\.\.\]",
+            " [ISBN...]",
             usage_doc,
         )
         usage_doc = re.sub(
