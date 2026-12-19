@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Iterator, Mapping, MutableMapping, Optional
 
 from requests import Session
+from requests.exceptions import HTTPError
 
 from oreilly_library.epub_builder import EpubBuilder
 
@@ -675,7 +676,19 @@ class EpubDownloader:
             return
         target.parent.mkdir(parents=True, exist_ok=True)
         self._log_debug("Downloading asset from %s to %s", url, target)
-        content = self._fetch_bytes(url)
+        try:
+            content = self._fetch_bytes(url)
+        except HTTPError as exc:
+            response = exc.response
+            if (
+                target.name.lower() == "toc.xhtml"
+                and url.rstrip("/").endswith("/toc.xhtml")
+                and response is not None
+                and response.status_code == 404
+            ):
+                self.logger.warning("Skipping unavailable TOC asset at %s", url)
+                return
+            raise
         if target.suffix.lower() in {".xhtml", ".html"}:
             relative_target = target.relative_to(self.destination)
             self._log_debug(
